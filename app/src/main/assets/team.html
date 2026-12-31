@@ -1,0 +1,24 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'">
+<title>栖港 · 团队</title><link rel="stylesheet" href="team.css"></head>
+<body>
+<main>
+<aside id="list">
+<header><h1>我的团队</h1><button id="new" class="round" aria-label="新建成员或群聊">＋</button></header>
+<div id="searchbox"><input id="search" type="search" placeholder="搜索成员与群聊" aria-label="搜索成员与群聊"></div>
+<div id="rows"><p>正在读取团队</p></div>
+<nav><button id="accounts">账号与模型</button><button id="work">任务动态</button></nav>
+</aside>
+<section id="detail">
+<div id="welcome"><svg aria-hidden="true" viewBox="0 0 48 48" width="58" height="58" class="mark"><path fill="currentColor" d="M22 4v28H3zm4 11 15 17H26zM2 35h43l-6 8H10z"/><circle cx="36" cy="11" r="5" fill="#fa9964"/></svg><h2>栖港</h2><p>选择一个成员或群聊</p></div>
+<div id="chat" hidden>
+<header><button id="back" aria-label="返回团队">‹</button><button id="edit"><strong id="name"></strong><small id="route"></small></button><button id="more" aria-label="会话设置">•••</button></header>
+<div id="history" role="log"></div>
+<div id="activity" hidden></div>
+<div id="composer"><div id="upload" hidden></div><div class="compose"><input type="file" id="file" multiple hidden><button id="attach" aria-label="选择文件">＋</button><textarea rows="1" id="message" placeholder="发消息" aria-label="消息"></textarea><button id="send" aria-label="发送">↑</button></div>
+<div class="foot"><button id="steer" aria-pressed="false">忙时排队</button><button id="stopWork">停止任务</button></div></div>
+</div>
+</section></main>
+<dialog id="sheet"><header><h2 id="sheetName"></h2><button id="close" aria-label="关闭">×</button></header><div id="panel"></div></dialog>
+<div id="toast" role="status" hidden></div>
+<script src="team.js"></script></body></html>

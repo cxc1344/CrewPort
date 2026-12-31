@@ -1,0 +1,116 @@
+name: CrewPort Android Release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      flavor:
+        description: Android variant
+        type: choice
+        default: full
+        options: [full, remote]
+      tools:
+        description: Include optional official CLI tools for personal testing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crewport-android-${{ github.ref }}-${{ inputs.flavor || 'full' }}
+  cancel-in-progress: false
+
+env:
+  FLAVOR: ${{ inputs.flavor || 'full' }}
+  WITH_CLI: ${{ github.event_name != 'workflow_dispatch' && '1' || (inputs.tools && '1' || '0') }}
+  CERT_SHA256: d671019b15bac2e7e976891c519010b677d305e797dc3a63d87d35e3b22066c8
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Android SDK
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          sudo apt-get update
+          sudo apt-get install -y zstd xz-utils
+      - name: Verify desktop dependencies and DS Bot API
+        run: |
+          npm ci --prefix engine --ignore-scripts --no-audit --no-fund
+          node engine/smoke.mjs
+      - name: Assemble unsigned release
+        env:
+          BUILD_TYPE: release
+        run: bash build.sh "$FLAVOR"
+      - name: Check pairing and APK
+        run: |
+          bash tests/pair.sh
+          python3 tests/check_apk.py "app/build/outputs/apk/$FLAVOR/release/app-$FLAVOR-release-unsigned.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CrewPort-${{ env.FLAVOR }}-unsigned-intermediate
+          path: app/build/outputs/apk/*/release/*-unsigned.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  sign:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: CrewPort-${{ env.FLAVOR }}-unsigned-intermediate
+          path: unsigned
+      - name: Android signing tools
+        run: sdkmanager "build-tools;35.0.0"
+      - name: Sign and verify pinned release certificate
+        shell: bash
+        env:
+          CREWPORT_KEYSTORE_B64: ${{ secrets.CREWPORT_KEYSTORE_B64 }}
+          CREWPORT_KEYSTORE_PASSWORD: ${{ secrets.CREWPORT_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [[ -z "${CREWPORT_KEYSTORE_B64:-}" || -z "${CREWPORT_KEYSTORE_PASSWORD:-}" ]]; then
+            echo "::error::CrewPort release signing secrets are missing"
+            exit 1
+          fi
+          ks="$(mktemp "$RUNNER_TEMP/crewport-XXXXXX.p12")"
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$CREWPORT_KEYSTORE_B64" | base64 --decode > "$ks"
+          unset CREWPORT_KEYSTORE_B64
+          buildtools="$ANDROID_HOME/build-tools/35.0.0"
+          apk="$(find unsigned -type f -name "app-$FLAVOR-release-unsigned.apk" -print -quit)"
+          test -n "$apk"
+          mkdir -p signed
+          aligned="$RUNNER_TEMP/crewport-aligned.apk"
+          "$buildtools/zipalign" -f -P 16 4 "$apk" "$aligned"
+          out="signed/CrewPort-0.1.0-$FLAVOR-release.apk"
+          "$buildtools/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias crewport --ks-pass env:CREWPORT_KEYSTORE_PASSWORD --key-pass env:CREWPORT_KEYSTORE_PASSWORD --out "$out" "$aligned"
+          unset CREWPORT_KEYSTORE_PASSWORD
+          "$buildtools/apksigner" verify --verbose --print-certs "$out" | tee signed/signature.txt
+          grep -Fx "Signer #1 certificate SHA-256 digest: $CERT_SHA256" signed/signature.txt
+          (cd signed && sha256sum ./*.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CrewPort-${{ env.FLAVOR }}-release-signed
+          path: signed/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5
